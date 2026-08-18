@@ -5,6 +5,7 @@
 - [x] 建立 Harness Engineering 项目规范
 - [x] 搭建 Tauri 2 + React + TypeScript 工程
 - [x] 完成“键盘拍地鼠”SVG 图标和跨平台图标资产
+- [x] 接入用户定制应用图标、高清主视觉与状态栏 idle／hit 动画帧
 - [x] 完成窗口内按键计数、热力图和地鼠动画
 - [x] 完成 macOS/Windows 系统托盘动画代码原型
 - [x] 增加隐私聚合单元测试和本地验证脚本
@@ -62,6 +63,6 @@
 - [x] ISO、JIS 与自定义键盘布局扩展
 - [x] 明确选择加入的隐私型 Beta 指标
 
-当前没有进行中的工程任务。Windows 八小时稳定性记录在 [`TASK-010-soak-stability`](tasks/review/TASK-010-soak-stability.md)，签名和 Windows 真机验收继续记录在 [`TASK-009-beta-packaging`](tasks/review/TASK-009-beta-packaging.md)。
+TASK-020 已把用户定制设计接入应用图标、窗口主视觉和状态栏 idle／hit 动画，并完成当前 macOS 机器视觉验收；Windows 托盘与安装后图标仍由用户真机确认。Windows 八小时稳定性记录在 [`TASK-010-soak-stability`](tasks/review/TASK-010-soak-stability.md)，签名和 Windows 真机验收继续记录在 [`TASK-009-beta-packaging`](tasks/review/TASK-009-beta-packaging.md)。
 
 下一执行门槛：完成 TASK-009 的 macOS 签名／公证与 Windows 签名安装，再补齐 TASK-010 的 Windows 八小时真机验收；通过后按 [`TASK-019 Beta 执行包`](tasks/done/TASK-019-beta-pilot-kit.md)启动 Wave 1。隐私型指标实现记录在 [`TASK-018`](tasks/done/TASK-018-opt-in-beta-metrics.md)。

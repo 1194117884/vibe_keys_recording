@@ -166,18 +166,12 @@ h1 { font-size: clamp(52px, 6.2vw, 82px); line-height: .96; letter-spacing: -4px
 .beta-metrics-dialog h2 { margin: 0; font-size: 25px; }
 .beta-metrics-dialog > p:not(.eyebrow) { margin: 8px 0 16px; color: #74786c; font-size: 11px; }
 .beta-metrics-dialog pre { max-height: 390px; margin: 0; overflow: auto; border-radius: 13px; background: #282b25; color: #dfe7d2; padding: 18px; font: 10px/1.55 ui-monospace, "SFMono-Regular", Consolas, monospace; }
-.mole-mark { --scale: 1; position: relative; width: 50px; height: 48px; transform: scale(var(--scale)); transform-origin: center; }
-.mole-mark.is-large { --scale: 3.25; }
-.board { position: absolute; z-index: 3; left: 3px; top: 2px; width: 43px; height: 17px; border: 3px solid #282b25; border-radius: 4px; background: #cad8a6; transform: rotate(-8deg); transition: transform 70ms ease-out; display: flex; gap: 2px; padding: 3px; }
-.board i { flex: 1; border-radius: 1px; background: #78875b; }
-.mole { position: absolute; z-index: 2; left: 13px; top: 19px; width: 26px; height: 23px; border: 3px solid #282b25; border-radius: 50% 50% 42% 42%; background: #a77750; transition: transform 80ms ease-out; }
-.ear { position: absolute; top: -5px; width: 8px; height: 8px; background: #c9956c; border: 2px solid #282b25; border-radius: 50%; }
-.ear.left { left: 1px; }.ear.right { right: 1px; }
-.eye { position: absolute; top: 7px; width: 3px; height: 3px; background: #282b25; border-radius: 50%; }
-.eye.left { left: 5px; }.eye.right { right: 5px; }
-.nose { position: absolute; left: 9px; top: 12px; width: 5px; height: 4px; background: #3f3027; border-radius: 50%; }
-.hole { position: absolute; z-index: 1; left: 6px; bottom: 0; width: 40px; height: 9px; border-radius: 50%; background: #69513a; }
-.is-hit .board { transform: translateY(10px) rotate(2deg); }
-.is-hit .mole { transform: translateY(8px) scaleY(.72); }
-.motion-disabled .board, .motion-disabled .mole, .motion-disabled .key { transition: none; }
-@media (prefers-reduced-motion: reduce) { .board, .mole, .key { transition: none; } }
+.mole-mark { position: relative; width: 50px; height: 50px; }
+.mole-mark.is-large { width: min(340px, 100%); height: auto; aspect-ratio: 1; }
+.mole-mark img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; }
+.mole-mark.is-large img { mix-blend-mode: multiply; }
+.mole-hit-frame { opacity: 0; }
+.mole-mark.is-hit .mole-idle-frame { opacity: 0; }
+.mole-mark.is-hit .mole-hit-frame { opacity: 1; }
+.motion-disabled .key { transition: none; }
+@media (prefers-reduced-motion: reduce) { .key { transition: none; } }

@@ -537,24 +537,15 @@ fn show_main_window(app: &tauri::AppHandle) -> Result<(), String> {
 }
 
 fn tray_image(hit: bool) -> Image<'static> {
-    const SIZE: usize = 18;
-    let mut rgba = vec![0_u8; SIZE * SIZE * 4];
-    let board_y = if hit { 8 } else { 3 };
-    let mole_top = if hit { 11 } else { 8 };
-
-    fill_rect(&mut rgba, SIZE, 2, board_y, 14, 4);
-    fill_rect(&mut rgba, SIZE, 6, mole_top, 7, 6);
-    fill_rect(&mut rgba, SIZE, 4, 16, 11, 2);
-    Image::new_owned(rgba, SIZE as u32, SIZE as u32)
-}
-
-fn fill_rect(pixels: &mut [u8], size: usize, x: usize, y: usize, width: usize, height: usize) {
-    for row in y..(y + height).min(size) {
-        for column in x..(x + width).min(size) {
-            let offset = (row * size + column) * 4;
-            pixels[offset..offset + 4].copy_from_slice(&[30, 32, 28, 255]);
-        }
-    }
+    const SIZE: u32 = 32;
+    const IDLE_RGBA: &[u8; (SIZE * SIZE * 4) as usize] = include_bytes!("../icons/tray-idle.rgba");
+    const HIT_RGBA: &[u8; (SIZE * SIZE * 4) as usize] = include_bytes!("../icons/tray-hit.rgba");
+    let rgba = if hit {
+        HIT_RGBA.as_slice()
+    } else {
+        IDLE_RGBA.as_slice()
+    };
+    Image::new(rgba, SIZE, SIZE)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -602,6 +593,7 @@ pub fn run() {
             });
             TrayIconBuilder::with_id("main")
                 .icon(tray_image(false))
+                .icon_as_template(true)
                 .tooltip("Moleboard · 键出没")
                 .menu(&tray_menu)
                 .show_menu_on_left_click(true)
@@ -684,6 +676,20 @@ pub fn run() {
         }
         _ => {}
     });
+}
+
+#[cfg(test)]
+mod tray_icon_tests {
+    use super::tray_image;
+
+    #[test]
+    fn embeds_square_idle_and_hit_images() {
+        for image in [tray_image(false), tray_image(true)] {
+            assert_eq!(image.width(), 32);
+            assert_eq!(image.height(), 32);
+            assert_eq!(image.rgba().len(), 32 * 32 * 4);
+        }
+    }
 }
 
 #[cfg(test)]

@@ -47,6 +47,10 @@ import {
   WEEKLY_NOTIFICATION_LAST_SENT_KEY,
   weeklyPeriodId,
 } from "./lib/weekly-report";
+import moleHitImage from "../src-tauri/icons/my_design/hd_image_hit.png";
+import moleIdleImage from "../src-tauri/icons/my_design/hd_image_idle.png";
+import statusHitImage from "../src-tauri/icons/my_design/status_bar_hit.png";
+import statusIdleImage from "../src-tauri/icons/my_design/status_bar_idle.png";
 
 type PermissionStatus = "granted" | "required" | "unsupported";
 
@@ -1051,11 +1055,12 @@ function PrivacyGuide({
 }
 
 function MoleMark({ active, large = false }: { active: boolean; large?: boolean }) {
+  const idleImage = large ? moleIdleImage : statusIdleImage;
+  const hitImage = large ? moleHitImage : statusHitImage;
   return (
     <div className={`mole-mark ${active ? "is-hit" : ""} ${large ? "is-large" : ""}`} aria-label="键盘轻拍地鼠的 Moleboard 标志">
-      <div className="board"><i /><i /><i /><i /></div>
-      <div className="mole"><i className="ear left" /><i className="ear right" /><i className="eye left" /><i className="eye right" /><i className="nose" /></div>
-      <div className="hole" />
+      <img className="mole-idle-frame" src={idleImage} alt="" aria-hidden="true" />
+      <img className="mole-hit-frame" src={hitImage} alt="" aria-hidden="true" />
     </div>
   );
 }
