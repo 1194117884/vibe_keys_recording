@@ -1,0 +1,9 @@
+node_modules/
+dist/
+src-tauri/target/
+checks/*/target/
+release/
+artifacts/soak/
+.DS_Store
+*.log
+.ai/

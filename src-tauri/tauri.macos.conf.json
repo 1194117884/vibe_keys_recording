@@ -1,0 +1,10 @@
+{
+  "bundle": {
+    "targets": ["app", "dmg"],
+    "macOS": {
+      "bundleName": "Moleboard",
+      "minimumSystemVersion": "10.13",
+      "hardenedRuntime": true
+    }
+  }
+}
