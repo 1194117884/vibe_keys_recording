@@ -53,6 +53,12 @@ TRAY_FRAMES = {
 MACOS_CORNER_RADIUS = 185
 MACOS_ICON_SIZE = 1024
 
+# The mole/keyboard artwork fills about 82% of the source canvas, which reads
+# as much larger than system icons (Finder, Safari) whose glyphs stay inside
+# Apple's ~66% safe zone.  Scale the artwork down and re-center it while the
+# white card stays full-bleed, so the Dock/Finder icon matches system weight.
+DESIGN_SAFE_ZONE_SCALE = 0.83
+
 # icns chunk type -> pixel size (PNG-based chunks, supported since 10.7).
 ICNS_CHUNKS = [
     ("icp4", 16),
@@ -187,6 +193,109 @@ def round_rgba(rgba: bytes, size: int, radius: int) -> bytes:
     return bytes(out)
 
 
+def scale_and_center_design(rgba: bytes, size: int, scale: float) -> bytes:
+    """Shrink the artwork into the macOS icon safe zone and center it.
+
+    Keeps the white card full-bleed; only the non-white artwork (the mole and
+    the keyboard) is scaled down with alpha-aware bilinear sampling, then
+    composited back onto the card.  This matches the visual weight of system
+    icons whose glyphs stay inside Apple's ~66% safe zone.
+    """
+    def is_whiteish(r: int, g: int, b: int) -> bool:
+        return r > 240 and g > 240 and b > 240
+
+    xs: list[int] = []
+    ys: list[int] = []
+    for y in range(size):
+        row = y * size * 4
+        for x in range(size):
+            i = row + x * 4
+            if rgba[i + 3] > 0 and not is_whiteish(rgba[i], rgba[i + 1], rgba[i + 2]):
+                xs.append(x)
+                ys.append(y)
+    if not xs:
+        return rgba
+    x0, x1 = min(xs), max(xs)
+    y0, y1 = min(ys), max(ys)
+    dw, dh = x1 - x0 + 1, y1 - y0 + 1
+
+    # Extract the artwork, clearing card-colored pixels to transparent so the
+    # scaled result only contains the mole/keyboard, not the white card.
+    crop = bytearray(dw * dh * 4)
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            i = (y * size + x) * 4
+            j = ((y - y0) * dw + (x - x0)) * 4
+            r, g, b, a = rgba[i : i + 4]
+            crop[j : j + 4] = (r, g, b, 0 if is_whiteish(r, g, b) else a)
+
+    dw2, dh2 = max(1, round(dw * scale)), max(1, round(dh * scale))
+    ox, oy = (size - dw2) // 2, (size - dh2) // 2
+    # Start from the white card and remove the original artwork, then draw
+    # the scaled copy below; otherwise the old full-size design stays behind.
+    out = bytearray(rgba)
+    for y in range(size):
+        row = y * size * 4
+        for x in range(size):
+            i = row + x * 4
+            if out[i + 3] > 0 and not is_whiteish(out[i], out[i + 1], out[i + 2]):
+                out[i] = 255
+                out[i + 1] = 255
+                out[i + 2] = 255
+    for y in range(dh2):
+        sy = (y + 0.5) / scale - 0.5
+        sy0 = max(0, min(dh - 1, int(sy)))
+        sy1 = min(dh - 1, sy0 + 1)
+        fy = sy - int(sy)
+        for x in range(dw2):
+            sx = (x + 0.5) / scale - 0.5
+            sx0 = max(0, min(dw - 1, int(sx)))
+            sx1 = min(dw - 1, sx0 + 1)
+            fx = sx - int(sx)
+            j00 = (sy0 * dw + sx0) * 4
+            j01 = (sy0 * dw + sx1) * 4
+            j10 = (sy1 * dw + sx0) * 4
+            j11 = (sy1 * dw + sx1) * 4
+            w00 = (1.0 - fx) * (1.0 - fy)
+            w01 = fx * (1.0 - fy)
+            w10 = (1.0 - fx) * fy
+            w11 = fx * fy
+            # Alpha-weighted RGB average; transparent (card) samples read as
+            # white, so edges blend naturally into the card.
+            wa = (
+                w00 * crop[j00 + 3]
+                + w01 * crop[j01 + 3]
+                + w10 * crop[j10 + 3]
+                + w11 * crop[j11 + 3]
+            )
+            if wa <= 0.5:
+                continue
+            r = (
+                w00 * crop[j00] * crop[j00 + 3]
+                + w01 * crop[j01] * crop[j01 + 3]
+                + w10 * crop[j10] * crop[j10 + 3]
+                + w11 * crop[j11] * crop[j11 + 3]
+            ) / wa
+            g = (
+                w00 * crop[j00 + 1] * crop[j00 + 3]
+                + w01 * crop[j01 + 1] * crop[j01 + 3]
+                + w10 * crop[j10 + 1] * crop[j10 + 3]
+                + w11 * crop[j11 + 1] * crop[j11 + 3]
+            ) / wa
+            b = (
+                w00 * crop[j00 + 2] * crop[j00 + 3]
+                + w01 * crop[j01 + 2] * crop[j01 + 3]
+                + w10 * crop[j10 + 2] * crop[j10 + 3]
+                + w11 * crop[j11 + 2] * crop[j11 + 3]
+            ) / wa
+            i = ((oy + y) * size + (ox + x)) * 4
+            out[i] = round(r)
+            out[i + 1] = round(g)
+            out[i + 2] = round(b)
+            out[i + 3] = 255
+    return bytes(out)
+
+
 def build_icns(png_by_size: dict[int, bytes]) -> bytes:
     chunks = b""
     for ctype, size in ICNS_CHUNKS:
@@ -227,6 +336,7 @@ def make_rounded_macos_icon() -> None:
         rgba_1024 = resize_rgba(rgba_512, 512, MACOS_ICON_SIZE)
 
     rounded = round_rgba(rgba_1024, MACOS_ICON_SIZE, MACOS_CORNER_RADIUS)
+    rounded = scale_and_center_design(rounded, MACOS_ICON_SIZE, DESIGN_SAFE_ZONE_SCALE)
     ROUNDED_OUT.write_bytes(encode_png(MACOS_ICON_SIZE, MACOS_ICON_SIZE, rounded))
     print(f"    wrote {ROUNDED_OUT.relative_to(ROOT)}")
 
