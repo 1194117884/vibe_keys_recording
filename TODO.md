@@ -63,6 +63,17 @@
 - [x] ISO、JIS 与自定义键盘布局扩展
 - [x] 明确选择加入的隐私型 Beta 指标
 
-TASK-020 已把用户定制设计接入应用图标、窗口主视觉和状态栏 idle／hit 动画，并完成当前 macOS 机器视觉验收；Windows 托盘与安装后图标仍由用户真机确认。Windows 八小时稳定性记录在 [`TASK-010-soak-stability`](tasks/review/TASK-010-soak-stability.md)，签名和 Windows 真机验收继续记录在 [`TASK-009-beta-packaging`](tasks/review/TASK-009-beta-packaging.md)。
+TASK-020 已把用户定制设计接入应用图标、窗口主视觉和状态栏 idle／hit 动画，并完成当前 macOS 机器视觉验收；TASK-021 已补齐 macOS 圆角应用图标（烘焙 185/1024 圆角）与 macOS／Windows 暗黑模式下托盘图标变白（macOS 保持 Template 原子设置，Windows 读注册表每 5 秒轮询并切换白色变体），真机视觉待用户确认。Windows 八小时稳定性记录在 [`TASK-010-soak-stability`](tasks/review/TASK-010-soak-stability.md)，签名和 Windows 真机验收继续记录在 [`TASK-009-beta-packaging`](tasks/review/TASK-009-beta-packaging.md)。
 
 下一执行门槛：完成 TASK-009 的 macOS 签名／公证与 Windows 签名安装，再补齐 TASK-010 的 Windows 八小时真机验收；通过后按 [`TASK-019 Beta 执行包`](tasks/done/TASK-019-beta-pilot-kit.md)启动 Wave 1。隐私型指标实现记录在 [`TASK-018`](tasks/done/TASK-018-opt-in-beta-metrics.md)。
+
+## Milestone 6 — Linux 兼容（评估中，未立项）
+
+可行性结论：应用壳（托盘／图标／窗口／统计）可兼容；全局键盘监听 X11 可行（XRecord）、Wayland 基本不可行（安全模型禁止被动监听），现代 Ubuntu/Fedora/Arch 默认 Wayland 会话会令核心功能失效。
+
+- [ ] 立项决策：是否支持 Linux（预期 X11-only + Wayland 禁用提示）
+- [ ] `input/linux.rs`：XRecord 全局键盘录制 + 键位映射（复用 keymap，新增 `linux_key`）
+- [ ] Linux 打包：deb（Ubuntu/Debian）、rpm（RedHat/Fedora）、AppImage/tar.gz（通用）、AUR 说明
+- [ ] 深色托盘适配：按 DE 检测（GNOME `gsettings org.gnome.desktop.interface color-scheme`、KDE `kwinrc/plasmarc`、GTK `settings.ini`），复用白色变体资产
+- [ ] Wayland 会话检测与"不支持"提示文案
+- [ ] 键盘记录类功能的权限/安全说明文档

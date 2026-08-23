@@ -59,6 +59,7 @@ struct AppState {
     collection_authorized: Arc<AtomicBool>,
     storage: Arc<Storage>,
     tray_menu: TrayMenuItems,
+    tray_dark_mode: Arc<AtomicBool>,
 }
 
 #[tauri::command]
@@ -108,8 +109,11 @@ fn set_animation_enabled(enabled: bool, app: tauri::AppHandle, state: tauri::Sta
     state.animation_enabled.store(enabled, Ordering::Relaxed);
     if !enabled {
         if let Some(tray) = app.tray_by_id("main") {
+            let dark = state.tray_dark_mode.load(Ordering::Acquire);
             // Animation is optional UI feedback, so a tray redraw failure is non-critical.
-            let _ = tray.set_icon(Some(tray_image(false)));
+            // `set_icon_with_as_template` re-applies the macOS template flag atomically,
+            // otherwise the menu bar icon would stop adapting to light/dark appearance.
+            let _ = tray.set_icon_with_as_template(Some(tray_image(false, dark)), true);
         }
     }
 }
@@ -391,9 +395,16 @@ fn platform_key(code: u32) -> Option<&'static str> {
 }
 
 fn animate_tray(app: &tauri::AppHandle, generation_counter: &Arc<AtomicU64>) {
+    let dark = app
+        .state::<AppState>()
+        .tray_dark_mode
+        .load(Ordering::Acquire);
     let generation = generation_counter.fetch_add(1, Ordering::Relaxed) + 1;
     if let Some(tray) = app.tray_by_id("main") {
-        let _ = tray.set_icon(Some(tray_image(true)));
+        // `set_icon_with_as_template` re-applies the macOS template flag atomically
+        // (tray-icon's plain `set_icon` hardcodes template=false, which would leave
+        // the menu bar icon unresponsive to light/dark appearance).
+        let _ = tray.set_icon_with_as_template(Some(tray_image(true, dark)), true);
     }
 
     let app_handle = app.clone();
@@ -402,7 +413,7 @@ fn animate_tray(app: &tauri::AppHandle, generation_counter: &Arc<AtomicU64>) {
         std::thread::sleep(Duration::from_millis(110));
         if generation_counter.load(Ordering::Relaxed) == generation {
             if let Some(tray) = app_handle.tray_by_id("main") {
-                let _ = tray.set_icon(Some(tray_image(false)));
+                let _ = tray.set_icon_with_as_template(Some(tray_image(false, dark)), true);
             }
         }
     });
@@ -536,11 +547,95 @@ fn show_main_window(app: &tauri::AppHandle) -> Result<(), String> {
         .map_err(|error| format!("Moleboard could not open the dashboard: {error}"))
 }
 
-fn tray_image(hit: bool) -> Image<'static> {
+/// Whether the tray icon should use the white silhouette for a dark taskbar.
+///
+/// Only Windows needs this: macOS renders the black+alpha template image in
+/// white on dark menu bars automatically, and Linux panels handle their own
+/// contrast.  Windows tray icons are never adapted by the system, so the app
+/// reads the personalization registry key and swaps frames at runtime.
+fn system_tray_dark_mode() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        windows_tray_dark_mode()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn windows_tray_dark_mode() -> bool {
+    use windows_sys::core::w;
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
+
+    // The taskbar (and therefore the tray notification area) follows the
+    // "default Windows mode" setting, not the per-app mode.
+    unsafe {
+        let mut value: u32 = 1;
+        let mut size = std::mem::size_of::<u32>() as u32;
+        // RegGetValueW is safe to call with a stack buffer here: the read is
+        // short, synchronous, and the buffer length is passed explicitly.
+        let status = RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+            w!("SystemUsesLightTheme"),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&mut value as *mut u32).cast(),
+            &mut size,
+        );
+        status == 0 && value == 0
+    }
+}
+
+/// Watches the Windows theme and swaps the tray icon when it changes.
+///
+/// A lightweight registry poll every few seconds is enough: theme switches are
+/// rare and the read is a single short registry lookup.  On macOS and Linux
+/// this monitor does not exist because those platforms handle contrast
+/// themselves.
+#[cfg(target_os = "windows")]
+fn start_tray_theme_monitor(
+    app: tauri::AppHandle,
+    tray_dark_mode: Arc<AtomicBool>,
+    initial_dark: bool,
+) {
+    std::thread::spawn(move || {
+        let mut last_dark = initial_dark;
+        loop {
+            let dark = windows_tray_dark_mode();
+            if dark != last_dark {
+                last_dark = dark;
+                tray_dark_mode.store(dark, Ordering::Release);
+                if let Some(tray) = app.tray_by_id("main") {
+                    // Theme swaps are cosmetic, so a redraw failure is non-critical;
+                    // the next cycle retries the swap.
+                    let _ = tray.set_icon_with_as_template(Some(tray_image(false, dark)), true);
+                }
+            }
+            std::thread::sleep(Duration::from_secs(5));
+        }
+    });
+}
+
+fn tray_image(hit: bool, dark: bool) -> Image<'static> {
     const SIZE: u32 = 32;
     const IDLE_RGBA: &[u8; (SIZE * SIZE * 4) as usize] = include_bytes!("../icons/tray-idle.rgba");
     const HIT_RGBA: &[u8; (SIZE * SIZE * 4) as usize] = include_bytes!("../icons/tray-hit.rgba");
-    let rgba = if hit {
+    const IDLE_WHITE_RGBA: &[u8; (SIZE * SIZE * 4) as usize] =
+        include_bytes!("../icons/tray-idle-white.rgba");
+    const HIT_WHITE_RGBA: &[u8; (SIZE * SIZE * 4) as usize] =
+        include_bytes!("../icons/tray-hit-white.rgba");
+    // `dark` is only ever true on Windows; the white frames are identical shapes
+    // so macOS can keep using the template path for both appearances.
+    let rgba = if dark {
+        if hit {
+            HIT_WHITE_RGBA.as_slice()
+        } else {
+            IDLE_WHITE_RGBA.as_slice()
+        }
+    } else if hit {
         HIT_RGBA.as_slice()
     } else {
         IDLE_RGBA.as_slice()
@@ -561,6 +656,7 @@ pub fn run() {
     let animation_generation = Arc::new(AtomicU64::new(0));
     let animation_enabled = Arc::new(AtomicBool::new(true));
     let collection_authorized = Arc::new(AtomicBool::new(false));
+    let tray_dark_mode = Arc::new(AtomicBool::new(false));
 
     let application = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
@@ -583,6 +679,11 @@ pub fn run() {
             let (tray_menu, tray_menu_items) = build_tray_menu(app)?;
             tray_menu_items.update(&collector.snapshot(), false)?;
 
+            // Snapshot the Windows theme before the tray exists so a dark
+            // taskbar never flashes a light-mode icon.
+            let initial_dark = system_tray_dark_mode();
+            tray_dark_mode.store(initial_dark, Ordering::Release);
+
             app.manage(AppState {
                 collector: Arc::clone(&collector),
                 animation_enabled: Arc::clone(&animation_enabled),
@@ -590,9 +691,10 @@ pub fn run() {
                 collection_authorized: Arc::clone(&collection_authorized),
                 storage: Arc::clone(&storage),
                 tray_menu: tray_menu_items.clone(),
+                tray_dark_mode: Arc::clone(&tray_dark_mode),
             });
             TrayIconBuilder::with_id("main")
-                .icon(tray_image(false))
+                .icon(tray_image(false, initial_dark))
                 .icon_as_template(true)
                 .tooltip("Moleboard · 键出没")
                 .menu(&tray_menu)
@@ -616,11 +718,13 @@ pub fn run() {
                 );
             }
             start_snapshot_emitter(
-                app_handle,
+                app_handle.clone(),
                 Arc::clone(&collector),
                 Arc::clone(&collection_authorized),
                 tray_menu_items,
             );
+            #[cfg(target_os = "windows")]
+            start_tray_theme_monitor(app_handle, Arc::clone(&tray_dark_mode), initial_dark);
             start_storage_flusher(Arc::clone(&collector), storage);
             Ok(())
         })
@@ -683,11 +787,39 @@ mod tray_icon_tests {
     use super::tray_image;
 
     #[test]
-    fn embeds_square_idle_and_hit_images() {
-        for image in [tray_image(false), tray_image(true)] {
+    fn embeds_light_and_dark_tray_images() {
+        for image in [
+            tray_image(false, false),
+            tray_image(true, false),
+            tray_image(false, true),
+            tray_image(true, true),
+        ] {
             assert_eq!(image.width(), 32);
             assert_eq!(image.height(), 32);
             assert_eq!(image.rgba().len(), 32 * 32 * 4);
+        }
+    }
+
+    #[test]
+    fn white_variants_preserve_the_source_alpha() {
+        const SIZE: usize = 32;
+        const IDLE_RGBA: &[u8; SIZE * SIZE * 4] = include_bytes!("../icons/tray-idle.rgba");
+        const HIT_RGBA: &[u8; SIZE * SIZE * 4] = include_bytes!("../icons/tray-hit.rgba");
+        const IDLE_WHITE: &[u8; SIZE * SIZE * 4] = include_bytes!("../icons/tray-idle-white.rgba");
+        const HIT_WHITE: &[u8; SIZE * SIZE * 4] = include_bytes!("../icons/tray-hit-white.rgba");
+        for (source, white) in [
+            (IDLE_RGBA.as_slice(), IDLE_WHITE.as_slice()),
+            (HIT_RGBA.as_slice(), HIT_WHITE.as_slice()),
+        ] {
+            for pixel in 0..SIZE * SIZE {
+                let (s, w) = (pixel * 4, pixel * 4);
+                assert_eq!(
+                    white[w + 3],
+                    source[s + 3],
+                    "alpha must match at pixel {pixel}"
+                );
+                assert!(white[w] == 255 && white[w + 1] == 255 && white[w + 2] == 255);
+            }
         }
     }
 }
