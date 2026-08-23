@@ -523,12 +523,40 @@ fn handle_tray_menu(app: &tauri::AppHandle, item_id: &str) {
     }
 }
 
+/// Controls whether Moleboard appears in the Dock and the Cmd+Tab switcher.
+///
+/// A background menu-bar app should not occupy the app switcher; the dashboard
+/// is opened again from the tray icon.  The policy is `.Regular` only while the
+/// dashboard is visible and `.Accessory` once the window is hidden, so the Dock
+/// icon and the Cmd+Tab entry exist exactly when the window does.
+#[cfg(target_os = "macos")]
+fn set_app_activation_policy(app: &tauri::AppHandle, regular: bool) {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
+
+    let Some(main_thread) = MainThreadMarker::new() else {
+        eprintln!("Moleboard can only set its activation policy on the main thread");
+        return;
+    };
+    let policy = if regular {
+        NSApplicationActivationPolicy::Regular
+    } else {
+        NSApplicationActivationPolicy::Accessory
+    };
+    // Dock/Cmd+Tab presence is cosmetic UI state, so a failure is non-critical
+    // and only means the app keeps its current appearance for this session.
+    let _ = NSApplication::sharedApplication(main_thread).setActivationPolicy(policy);
+}
+
 fn show_main_window(app: &tauri::AppHandle) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         use objc2::MainThreadMarker;
         use objc2_app_kit::NSApplication;
 
+        // The window is becoming visible, so Moleboard may appear in the Dock
+        // and the Cmd+Tab switcher again.
+        set_app_activation_policy(app, true);
         app.show()
             .map_err(|error| format!("Moleboard could not show the application: {error}"))?;
         let main_thread = MainThreadMarker::new().ok_or_else(|| {
@@ -705,7 +733,12 @@ pub fn run() {
             let app_handle = app.handle().clone();
             if start_hidden {
                 #[cfg(target_os = "macos")]
-                app_handle.hide()?;
+                {
+                    // Silent background start: stay out of the Dock and the
+                    // Cmd+Tab switcher until the user opens the dashboard.
+                    set_app_activation_policy(&app_handle, false);
+                    app_handle.hide()?;
+                }
             } else {
                 show_main_window(&app_handle).map_err(std::io::Error::other)?;
             }
@@ -775,6 +808,11 @@ pub fn run() {
             if let Some(window) = app.get_webview_window(&label) {
                 if let Err(error) = window.hide() {
                     eprintln!("Moleboard could not hide the dashboard in the tray: {error}");
+                } else {
+                    // The dashboard is gone, so Moleboard is a plain menu-bar
+                    // app again: leave the Dock and the Cmd+Tab switcher.
+                    #[cfg(target_os = "macos")]
+                    set_app_activation_policy(app.handle(), false);
                 }
             }
         }
